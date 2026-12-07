@@ -69,6 +69,8 @@ notes/                         # narrative write-ups of what was tried and why -
   tshivenda-classifier-proxy.md   # misinformation-classifier proxy dataset rationale + results (Objective 4)
   tshivenda-error-propagation.md  # WER-vs-classification-accuracy study (Objectives 5/6)
   tshivenda-demo-pipeline.md      # the real audio-to-verdict pipeline, run at 1,000-clip volume
+  COS700_Research_Report.pdf      # the submitted COS700 research report
+  JATIT_Journal_Paper.pdf         # the condensed journal paper submitted to JATIT (Paper ID 67999)
 
 results/
   logs/                          # tracked: raw output from every training run (success, failure, or abort)
