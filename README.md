@@ -16,20 +16,73 @@ Supervisors: Seani Rananga, Mahlatse Mbooi
 
 ## Repo structure
 
+Each language sub-study gets its own scripts/notebooks under the same
+pipeline-stage grouping; the Tshivenda track (the most complete so far) looks
+like this:
+
 ```
-dataset/                    # untouched, as originally set up
-  get_dataset.py              # pulls audio metadata (NCHLT, African Next Voices) from HF into CSVs
-  dsfsi-anv/
-    nchlt/                      # per-language NCHLT metadata CSVs
-    anv/                        # per-language African Next Voices metadata CSVs
-notebooks/                  # exploratory notebooks
-  notebook.ipynb               # streaming-sample EDA pattern
-  za_next_voices_eda.ipynb     # fuller EDA + plots
+dataset/                     # untouched, as originally set up
+  get_dataset.py                # pulls audio metadata (NCHLT, African Next Voices) from HF into CSVs
+  dsfsi-anv/                    # per-language NCHLT / African Next Voices metadata CSVs
+  processed/                    # regeneratable preprocessed CSVs + audio (gitignored)
+
+src/                          # reusable pipeline code, grouped by stage
+  text_norm_ven.py                   # shared Tshivenda text normalisation - used across every stage below
+  preprocessing/                 # NCHLT/ANV -> processed CSVs, CTC tokenizer
+  asr/                            # ASR fine-tuning, evaluation, and shared augmentation
+    whisper/                          # the working flagship architecture
+      pilot_finetune_whisper_mps_ven.py  # also handles LoRA/two-stage (Objective 3)
+    ctc/                               # every CTC-family model tried, working and collapsed alike
+      pilot_finetune_wav2vec2_mps_ven.py  # the working non-Whisper model; --model swaps to any other checkpoint (e.g. XLSR-53)
+      pilot_finetune_unispeech_mps_ven.py # the second working non-Whisper model
+      pilot_finetune_hubert_mps_ven.py    # AfriHuBERT / SSA-HuBERT - both collapsed, kept for the debugging record
+      pilot_finetune_mms_mps_ven.py       # collapsed
+      pilot_finetune_w2vbert_mps_ven.py   # collapsed
+      pilot_finetune_data2vec_mps_ven.py  # collapsed
+    eval/                              # standardized evaluation, shared across every model above
+      zero_shot_baseline_ven.py          # zero-shot Whisper baseline AND the standardized eval used for every final Whisper checkpoint
+      evaluate_wav2vec2_ven.py           # standardized eval for any CTC checkpoint (despite the filename) - imports EVAL_SETS from its sibling above
+    shared/                            # used by more than one architecture
+      audio_augment_ven.py               # speed perturbation (Objective 2) - numpy-only, no extra audio dependency; imported by both whisper/ and ctc/'s wav2vec2 script
+  classification/                # misinformation-classifier proxy dataset + training
+  error_propagation/             # controlled-WER transcript corruption + the degradation study (§4.6, Objectives 5/6)
+    corrupt_transcripts_ven.py         # the corruption engine + measured error-model support
+    run_degradation_study_ven.py       # runs the classifier across WER levels, produces the WER-vs-F1 curve
+  demo/                           # the actual audio-in, verdict-out pipeline, ASR checkpoint chained into the classifier
+    asr_to_classifier_pipeline_ven.py  # one real clip in, one verdict out
+    run_pipeline_batch_ven.py          # same two models loaded once, run over many real clips, resumable
+    train_browser_classifier_ven.py    # small TF-IDF + logistic regression model, exportable to run live in a browser
+    mafhungo_radar_template.html       # the browser demo page (template - see the comment at its top to build it)
+
+notebooks/                    # thin wrappers around src/ for local iteration, plus Colab bootstrap notebooks
+  notebook.ipynb                 # pre-language-split streaming-sample EDA
+  za_next_voices_eda.ipynb       # pre-language-split fuller EDA + plots
+  finetune_wav2vec2.ipynb        # Khotso's generic Setswana smoke-test template
+  preprocessing/ asr/ classification/ error_propagation/   # mirrors src/ above, though notebooks/asr/ stays flat rather than mirroring src/asr/'s whisper/ctc/eval/shared split
+
+tokenizers/ven/                # committed custom CTC tokenizer (Tshivenda's 32-character set)
+
+notes/                         # narrative write-ups of what was tried and why - read these first
+  conclusions.md                  # start here: the actual answers to the Main RQ and Sub-questions 1-5, with evidence links
+  pilot-ven-results.md            # the full ASR story - every model tried, full-scale results, augmentation, two-stage/LoRA
+  whisper-full-scale-run-log.md   # live progress log kept during the Whisper/Wav2Vec2 full-scale training runs
+  tshivenda-classifier-proxy.md   # misinformation-classifier proxy dataset rationale + results (Objective 4)
+  tshivenda-error-propagation.md  # WER-vs-classification-accuracy study (Objectives 5/6)
+  tshivenda-demo-pipeline.md      # the real audio-to-verdict pipeline, run at 1,000-clip volume
+  COS700_Research_Report.pdf      # the submitted COS700 research report
+  JATIT_Journal_Paper.pdf         # the condensed journal paper submitted to JATIT (Paper ID 67999)
+
+results/
+  logs/                          # tracked: raw output from every training run (success, failure, or abort)
+    README.md                      # full run count and index - the evidence trail behind notes/
+  *                              # everything else here is gitignored (model checkpoints, predictions - regeneratable)
+
 requirements.txt
 README.md
 ```
 
-As new pipeline stages start, add a `src/` folder for reusable pipeline code (e.g. `src/asr/` for Wav2Vec 2.0 / Whisper fine-tuning, `src/classification/` for the misinformation classifiers, `src/error_propagation/` for the WER degradation analysis) and a `configs/` folder for per-experiment configs. `dataset/` stays as-is; new code and data folders get added alongside it rather than renaming or moving what is already there. No dedicated `tests/` folder for now. Experiment outputs (logs, per-run metrics, plots) stay local and gitignored (`results/`); only pull specific numbers into the report or a committed summary when they matter.
+No dedicated `configs/` or `tests/` folder yet - add them the same way, alongside
+what already exists rather than restructuring around them.
 
 ## Setup
 
@@ -80,7 +133,7 @@ python dataset/get_dataset.py
 Two long-lived branches:
 
 - **`main`** - final/stable. Only ever updated via pull request from `dev`. This is what you would hand in / demo.
-- **`dev`** - integration branch. Everyone's topic branches merge into `dev` directly (no PR needed for that step). This is the day-to-day shared working state.
+- **`dev`** - integration branch. This is the day-to-day shared working state.
 
 Topic branches are short-lived and branch off `dev`, not `main`.
 
@@ -101,6 +154,7 @@ Branch types:
 | `experiment/` | Exploratory work / model trials that may not land as-is (e.g. `experiment/xlsr53-vs-xlsr300m`) |
 | `docs/` | Documentation only (e.g. `docs/readme-update`) |
 | `data/` | Dataset acquisition/preprocessing changes (e.g. `data/swivuriso-vad`) |
+| `refactor/` | Restructuring existing code/files without changing behaviour (e.g. `refactor/tshivenda-repo-structure`) |
 
 Keep branches scoped to one piece of work.
 
@@ -113,18 +167,20 @@ git fetch origin
 git rebase origin/dev
 ```
 
-### 3. Merge into `dev`
+### 3. Merge into `dev` via pull request
 
-No PR required for this step, merge (or fast-forward) your topic branch back into `dev` yourself once it works:
+**A PR is required here too, even for small or obviously-correct changes -
+nobody merges straight to `dev` themselves.** (This section used to say
+otherwise; that turned out not to match how the team actually wants to
+work, after a direct-to-`dev` merge needed a revert. Updated 2026-09-25.)
 
 ```bash
-git checkout dev
-git pull origin dev
-git merge <type>/<short-description>
-git push origin dev
+git push origin <type>/<short-description>
+gh pr create --base dev --title "..." --body "..."
 ```
 
-Still worth a quick heads-up to the team (e.g. in chat) for anything touching shared code, so you do not clash with someone else's in-flight branch.
+Leave the PR for the team to review and merge - don't self-merge, even
+when the fix is uncontroversial.
 
 ### 4. Promote `dev` to `main` via pull request
 
